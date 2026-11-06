@@ -86,7 +86,8 @@ else:
             }
 
         path_q = _shell_single_quote(remote_path)
-        clear = window_send.send_putty_command(f": > {path_q}", **selector)
+        # 上传继续使用原有的分块粘贴，避免默认逐字符输入拖慢大段内容传输。
+        clear = window_send.send_putty_command(f": > {path_q}", delivery="paste", **selector)
         if not clear.get("success"):
             return clear
         time.sleep(_SETTLE_S)
@@ -104,7 +105,7 @@ else:
                         "error": f"Chunk command too long ({len(cmd)}); reduce chunk_size.",
                         "chunks_sent": chunks_sent,
                     }
-                result = window_send.send_putty_command(cmd, **selector)
+                result = window_send.send_putty_command(cmd, delivery="paste", **selector)
                 if not result.get("success"):
                     return {
                         "success": False,
@@ -125,7 +126,7 @@ else:
                         "error": f"Chunk command too long ({len(cmd)}); reduce chunk_size.",
                         "chunks_sent": chunks_sent,
                     }
-                result = window_send.send_putty_command(cmd, **selector)
+                result = window_send.send_putty_command(cmd, delivery="paste", **selector)
                 if not result.get("success"):
                     return {
                         "success": False,
@@ -141,6 +142,7 @@ else:
             marker = f"UP{expected}"
             window_send.send_putty_command(
                 f"wc -c < {path_q}; echo {marker}",
+                delivery="paste",
                 **selector,
             )
             time.sleep(0.8)

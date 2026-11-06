@@ -1,147 +1,171 @@
-# PuTTY MCP Server
+# PuTTY MCP 服务
 
-Minimal [Model Context Protocol](https://modelcontextprotocol.io/) server for interacting with already opened PuTTY windows on Windows.
+一个轻量的 [模型上下文协议（MCP）](https://modelcontextprotocol.io/) 服务，用于在 Windows 上操作已经打开的 PuTTY 窗口。
 
-The server exposes 5 tools: list windows, read terminal output, send commands, clear scrollback, and chunked file upload.
+服务提供 5 个工具：枚举窗口、读取终端内容、发送命令、清空滚动历史，以及分块上传文本。
 
-## Tools
+## 工具列表
 
-| Tool | Description |
-|------|-------------|
-| `putty_list_windows` | List visible PuTTY windows with title and PID |
-| `putty_read_window` | Read full text (screen + scrollback) from a selected PuTTY window |
-| `putty_send_command` | Send text to a selected PuTTY window (optionally with Enter) |
-| `putty_clear_window` | Clear scrollback/history in a selected PuTTY window |
-| `putty_upload_text` | Upload long text/data to a remote path via short `printf` chunks |
+| 工具 | 说明 |
+|------|------|
+| `putty_list_windows` | 列出可见 PuTTY 窗口的标题和进程 PID |
+| `putty_read_window` | 读取所选 PuTTY 窗口的屏幕及滚动历史文本 |
+| `putty_send_command` | 向所选 PuTTY 窗口发送文本，可选择是否追加回车 |
+| `putty_clear_window` | 清空所选 PuTTY 窗口的滚动历史 |
+| `putty_upload_text` | 通过多条短 `printf` 命令，将长文本或数据写入远程路径 |
 
-### Window selection
+### 选择目标窗口
 
-When several PuTTY windows are open, pass one of these selectors to `putty_read_window`, `putty_send_command`, and `putty_clear_window`:
+存在多个 PuTTY 窗口时，调用读取、发送、清空历史或上传工具，应传入以下参数之一：
 
-| Parameter | Description |
-|-----------|-------------|
-| `process_id` | PID from `putty_list_windows` (most reliable) |
-| `host` | Substring matched against window title (case-insensitive) |
-| `title_substring` | Same as `host`; alternative name for title matching |
+| 参数 | 说明 |
+|------|------|
+| `process_id` | `putty_list_windows` 返回的 PID，推荐优先使用 |
+| `host` | 按窗口标题进行不区分大小写的子串匹配，并非校验远程主机地址 |
+| `title_substring` | 与 `host` 一样，用于匹配窗口标题 |
 
-If exactly one PuTTY window is open, the selector is optional.
+只有一个 PuTTY 窗口时，可以省略选择参数。建议每次只使用一种选择参数，避免组合参数带来的选择歧义。
 
-### Tool parameters
+### 工具参数
 
 **`putty_send_command`**
 
-- `command` (required) — text to send
-- `append_newline` (default: `true`) — append Enter after the command
+- `command`：必填，要发送的文本。
+- `append_newline`：默认 `true`，是否在文本末尾追加回车。
+- `delivery`：默认 `wm_char`，逐字符输入；可显式指定 `paste` 使用剪贴板粘贴。特殊控制字符始终使用 `wm_char`。
+
+例如，仅输入 `ls` 而不执行：
+
+```json
+{
+  "command": "ls",
+  "process_id": 1234,
+  "append_newline": false
+}
+```
 
 **`putty_upload_text`**
 
-- `content` (required) — payload to write remotely
-- `remote_path` (required) — destination path on the remote host
-- `encoding` — `shell` (default, UTF-8 text) or `hex` (binary-safe, no remote `base64`)
-- `chunk_size` — optional override; keep resulting shell lines under ~480 chars
-- `verify` (default: `true`) — check remote size with `wc -c`
+- `content`：必填，要写入远程文件的文本内容。
+- `remote_path`：必填，远程目标文件路径。
+- `encoding`：默认 `shell`，以 UTF-8 文本方式写入；也可使用 `hex`，通过十六进制转义写入字节，无需远程主机提供 `base64` 命令。
+- `chunk_size`：可选，自定义分块大小。`shell` 模式按字符分块，`hex` 模式按字节分块；生成的每条命令长度不得超过 480 个字符。
+- `verify`：默认 `true`，是否通过 `wc -c` 校验远程文件字节数。
 
-**`putty_read_window`**, **`putty_clear_window`**, **`putty_send_command`**, **`putty_upload_text`**
+**通用窗口选择参数**
 
-- `process_id`, `host`, or `title_substring` — see [Window selection](#window-selection)
+`putty_read_window`、`putty_clear_window`、`putty_send_command` 和 `putty_upload_text` 均支持 `process_id`、`host`、`title_substring`，详见[选择目标窗口](#选择目标窗口)。
 
-## Typical workflow
+## 典型使用流程
 
-1. Call `putty_list_windows`.
-2. Pick a window by `process_id` (preferred) or `title_substring`.
-3. Optionally call `putty_clear_window` to remove old scrollback before reading.
-4. Call `putty_send_command`.
-5. Wait 1–2 seconds.
-6. Call `putty_read_window` to get the command output.
+1. 调用 `putty_list_windows`，获取当前窗口列表。
+2. 优先使用 `process_id` 选择目标窗口，也可通过 `title_substring` 选择。
+3. 如需减少旧内容干扰，可调用 `putty_clear_window` 清空滚动历史。
+4. 调用 `putty_send_command` 发送命令。
+5. 通常先等待 1～2 秒；耗时命令需要继续等待并读取。
+6. 调用 `putty_read_window`，结合当前命令回显和结果判断执行情况。
 
-For AI agents, see [AGENTS.md](AGENTS.md) for selection rules, diagnostic markers, and context-reduction tips.
+AI 助手的窗口选择规则、诊断标记和上下文降噪建议见 [AGENTS.md](AGENTS.md)。
 
-## Requirements
+## 环境要求
 
-- Python 3.10+
-- Windows
-- `pywin32` and `mcp[cli]` (see [Installation](#installation))
-- One or more PuTTY GUI windows already open (`putty.exe`)
+- Python 3.10 及以上版本。
+- Windows 操作系统。
+- 安装 `pywin32` 和 `mcp[cli]`，详见[安装](#安装)。
+- 已打开一个或多个 PuTTY 图形窗口，进程名为 `putty.exe`。
+- 执行远程命令前，需要在 PuTTY 中完成连接和登录。
 
-## Installation
+## 安装
 
-```bash
+在 PowerShell 中执行：
+
+```powershell
 git clone https://github.com/pekishev/putty-mcp.git
 cd putty-mcp
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
-Or install from `pyproject.toml`:
+也可以根据 `pyproject.toml` 安装：
 
-```bash
-pip install .
+```powershell
+python -m pip install .
 ```
 
-## MCP configuration
+安装依赖、启动 MCP 服务和 IDE 项目配置应使用同一个 Python 解释器，避免出现服务正常运行、编辑器却提示找不到依赖的情况。
 
-Example MCP server entry for Cursor or other MCP clients:
+## MCP 客户端配置
+
+以下是 Cursor 等使用 `mcpServers` 配置格式的客户端示例：
 
 ```json
 {
   "mcpServers": {
     "putty": {
-      "command": "python",
+      "command": "C:/path/to/python.exe",
       "args": ["C:/path/to/putty-mcp/putty_mcp.py"]
     }
   }
 }
 ```
 
-Use the absolute path to `putty_mcp.py` on your machine.
+请将 `command` 替换为已安装依赖的 Python 解释器绝对路径，将 `args` 中的脚本路径替换为本机实际路径。
 
-## How it works
+服务使用 `stdio` 传输，由 MCP 客户端启动并通过标准输入输出通信。
 
-- **Read** — sends PuTTY system command *Copy All to Clipboard* (`IDM_COPYALL`) via `PostMessage`, reads the clipboard, then restores the previous clipboard content.
-- **Send** — resolves the target window and delivers text primarily via clipboard paste (`IDM_PASTE`). This avoids mid-line truncation of long shell commands that happened with per-character `WM_CHAR` streams. Control characters (e.g. Ctrl+C) still use `WM_CHAR`. Messages are posted to the PuTTY hwnd, so a background or maximized window stays where it is: it is not restored, raised, or focused.
-- **Upload** — for payloads beyond the remote tty line limit (~400–500 chars), writes the file with many short `printf` appends (`shell` or binary-safe `hex` encoding) and optionally verifies size with `wc -c`.
-- **Clear** — sends PuTTY *Clear Scrollback* (`IDM_CLRSB`) via system menu command ID; works regardless of UI locale.
+## 实现原理
 
-PuTTY windows are detected by process name (`putty.exe`), not by window title alone.
+- **窗口发现**：枚举可见窗口，查询所属进程的可执行文件名，筛选 `putty.exe`，再按 PID 或标题选择目标窗口。
+- **读取内容**：通过 `PostMessage` 触发 PuTTY 系统菜单的“全部复制到剪贴板”（`IDM_COPYALL`），读取剪贴板，并尝试恢复之前保存的文本。
+- **发送命令**：默认通过 `WM_CHAR` 逐字符输入，不依赖剪贴板；显式指定 `delivery='paste'` 时使用剪贴板粘贴（`IDM_PASTE`）。包含 Ctrl+C 等特殊控制字符的内容始终逐字符发送。消息直接发送到窗口句柄，不主动恢复窗口、置顶或切换焦点。
+- **分块上传**：针对可能超过远程终端行长度限制的内容，先清空目标文件，再用多条短 `printf` 命令分块追加。支持 `shell` 和 `hex` 编码，可选用 `wc -c` 校验字节数。
+- **清空历史**：通过系统菜单命令 ID 触发 PuTTY 的“清空滚动历史”（`IDM_CLRSB`），不依赖界面语言。
 
-## Response format
+## 返回格式
 
-All tools return JSON objects with a `success` field.
-
-Examples:
+工具返回包含 `success` 字段的 JSON 对象。例如：
 
 - `putty_list_windows` → `{ "success": true, "windows": [{ "title": "...", "pid": 1234 }], "count": 1 }`
 - `putty_read_window` → `{ "success": true, "content": "...", "window_title": "..." }`
-- `putty_send_command` → `{ "success": true, "window_title": "...", "command_sent": "...\n", "activated": false, "delivery": "paste" }`
-- `putty_upload_text` → `{ "success": true, "remote_path": "/tmp/x", "bytes": 2500, "chunks_sent": 21, "encoding": "shell" }`
+- `putty_send_command` → `{ "success": true, "window_title": "...", "command_sent": "...\n", "activated": false, "delivery": "wm_char" }`
+- `putty_upload_text` → `{ "success": true, "remote_path": "/tmp/x", "bytes": 2500, "remote_bytes": 2500, "chunks_sent": 21, "encoding": "shell" }`
 - `putty_clear_window` → `{ "success": true, "window_title": "...", "message": "PuTTY scrollback was cleared." }`
 
-On errors, responses include `error` and, when relevant, a `windows` list to help pick the right target.
+失败时通常返回 `success: false` 和 `error`；需要选择窗口时，还可能附带 `windows` 列表。
 
-## Usage notes
+返回字段名、发送方式标识以及运行时提示文本保持接口原样，以上示例中的英文字符串不是文档遗漏。
 
-- `putty_send_command` confirms that text was sent; it does **not** return command stdout. Read output with `putty_read_window`.
-- For content longer than ~400–500 characters, use `putty_upload_text` instead of one giant `putty_send_command` (remote tty line limit).
-- Prefer `process_id` over title matching when multiple sessions are open.
-- `activated` reports whether that PuTTY window was already in the foreground. The tool does not change window size, z-order, or focus. A minimized window stays minimized and still receives the command.
-- Before diagnostics, use `putty_clear_window` or marker commands (`echo DIAG_START` / `echo DIAG_END`) to reduce noise in long scrollback.
+## 使用注意事项
 
-## Project layout
+- `putty_send_command` 的成功响应仅表示本地发送流程未报告异常，不代表远程命令执行成功，也不包含命令标准输出。需要调用 `putty_read_window` 核对命令回显和执行结果。
+- `append_newline=false` 仅禁止在末尾追加回车，不会移除 `command` 内已有的换行；仅输入时应确保文本本身不含换行。
+- 工具不会在粘贴无回显时自动切换方式重发，以免重复输入或执行。确认当前输入状态后再决定如何处理。
+- 对于超过约 400～500 个字符的待写入内容，建议使用 `putty_upload_text` 分块上传，避免单条长命令触及远程终端限制；具体限制取决于远程环境。
+- 存在多个会话时，优先使用 `process_id` 选择窗口。
+- `activated` 表示发送前目标窗口是否已处于前台，不表示工具主动激活了窗口。发送过程不主动改变窗口大小、层级或焦点。
+- 排查前可清空滚动历史，或通过 `echo DIAG_START`、`echo DIAG_END` 标记本次输出，减少旧内容干扰。
+- 上传会先截断目标文件；中途失败可能留下不完整内容。字节数校验不等同于内容一致性校验。
 
-```
-putty_mcp.py          # MCP server entry point (FastMCP, stdio transport)
+## 项目结构
+
+```text
+putty_mcp.py          # MCP 服务入口，使用 FastMCP 和 stdio 传输
 putty_lib/
-  window_reader.py    # List/read PuTTY windows
-  window_send.py      # Send commands and clear scrollback
-  window_upload.py    # Chunked remote file upload via printf
+  window_reader.py    # 枚举 PuTTY 窗口、选择窗口及读取文本
+  window_send.py      # 发送命令、清空滚动历史
+  window_upload.py    # 通过 printf 命令分块上传内容
 ```
 
-## Limitations
+## 已知限制
 
-- Windows only (`pywin32` required).
-- Works with existing PuTTY GUI windows; the server does not create SSH sessions.
-- Only `putty.exe` windows are supported (not KiTTY, PuTTYtel, or other forks unless they use the same executable name).
-- Reading depends on PuTTY responding to *Copy All to Clipboard*.
+- 仅支持 Windows，依赖 `pywin32`。
+- 复用已有 PuTTY 图形窗口，不负责创建 SSH 会话或处理登录认证。
+- 仅识别可执行文件名为 `putty.exe` 的窗口；KiTTY、PuTTYtel 等其他程序默认不在支持范围内。
+- 读取依赖 PuTTY 响应“全部复制到剪贴板”。当前通过固定等待读取，没有确认剪贴板已更新；窗口未响应时存在读到旧文本的风险。
+- 剪贴板操作只保存和恢复 Unicode 文本，不完整保留图片、文件列表等其他格式；并发操作或用户同时使用剪贴板可能产生干扰。
+- 在 PuTTY 0.83-cn1 的对照测试中，粘贴短文本可能返回成功却无回显，延长等待和同步触发也未稳定解决。具体内部原因尚未确定，因此普通输入默认使用 `WM_CHAR`；分块上传保留原有粘贴方式，上传时应保留字节数校验。
+- 读取结果是屏幕及保留的滚动历史快照，没有命令完成检测或退出码。
+- 当前窗口选择未严格拒绝所有不匹配情况：仅有一个窗口时，即使指定的选择参数未匹配，也可能回退到该窗口；标题匹配多个窗口时取首个匹配项。
 
-## License
+## 许可证
 
-MIT
+本项目采用 [MIT 许可证](LICENSE)。

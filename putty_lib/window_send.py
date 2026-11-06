@@ -1,7 +1,7 @@
 """向已打开的 PuTTY 窗口发送命令。
 
-通过剪贴板粘贴（IDM_PASTE，适合长命令行）或 WM_CHAR 发送文本；
-Ctrl+C 等控制字符需要通过 WM_CHAR 发送。
+默认通过 WM_CHAR 逐字符发送文本，也可显式选择剪贴板粘贴（IDM_PASTE）。
+Ctrl+C 等控制字符始终通过 WM_CHAR 发送。
 消息直接发送到 PuTTY 窗口句柄，不恢复窗口、不置顶，也不切换焦点。
 依赖 Windows 环境中的 pywin32。
 """
@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import sys
 import time
-from typing import Any
+from typing import Any, Literal
+
+Delivery = Literal["wm_char", "paste"]
 
 if sys.platform != "win32":
     def send_putty_command(
@@ -19,6 +21,7 @@ if sys.platform != "win32":
         title_substring: str | None = None,
         process_id: int | None = None,
         append_newline: bool = True,
+        delivery: Delivery = "wm_char",
     ) -> dict[str, Any]:
         return {
             "success": False,
@@ -46,6 +49,7 @@ else:
             title_substring: str | None = None,
             process_id: int | None = None,
             append_newline: bool = True,
+            delivery: Delivery = "wm_char",
         ) -> dict[str, Any]:
             return {
                 "success": False,
@@ -69,11 +73,6 @@ else:
         # PuTTY 系统菜单命令 ID，取自上游源码 windows/window.c。
         IDM_CLRSB = 0x0060
         IDM_PASTE = 0x01A0
-
-        # 普通文本使用粘贴发送。此前逐字符 WM_CHAR 发送长命令时，
-        # 终端行规程与自动换行的交互会导致命令截断，
-        # 使 ash 停留在“>”续行提示符处等待输入。
-        _PASTE_MIN_LEN = 1
 
         _CHAR_DELAY_S = 0.01
         _PASTE_DELAY_S = 0.15
@@ -114,8 +113,11 @@ else:
 
         def _send_with_wm_char(hwnd: int, command: str, append_newline: bool) -> None:
             text = command + ("\r" if append_newline else "")
-            for c in text:
-                win32gui.SendMessage(hwnd, WM_CHAR, 13 if c == "\n" else ord(c), 0)
+            # Unicode 窗口的 WM_CHAR 接收 UTF-16 码元；非 BMP 字符需拆成代理对。
+            encoded = text.replace("\r\n", "\n").replace("\n", "\r").encode("utf-16-le", errors="surrogatepass")
+            for offset in range(0, len(encoded), 2):
+                code = int.from_bytes(encoded[offset : offset + 2], "little")
+                win32gui.SendMessage(hwnd, WM_CHAR, code, 0)
                 time.sleep(_CHAR_DELAY_S)
 
         def _send_with_paste(hwnd: int, command: str, append_newline: bool) -> str:
@@ -148,7 +150,10 @@ else:
             title_substring: str | None = None,
             process_id: int | None = None,
             append_newline: bool = True,
+            delivery: Delivery = "wm_char",
         ) -> dict[str, Any]:
+            if delivery not in ("wm_char", "paste"):
+                return {"success": False, "error": "delivery must be 'wm_char' or 'paste'."}
             resolved = window_reader.resolve_putty_window(
                 host=host,
                 title_substring=title_substring,
@@ -171,12 +176,9 @@ else:
             except Exception:
                 activated = False
             try:
-                # 普通文本优先使用剪贴板批量粘贴，避免逐字符 WM_CHAR
-                # 发送长命令行时发生中途截断。
-                if (
-                    len(command) >= _PASTE_MIN_LEN
-                    and not _command_needs_wm_char(command)
-                ):
+                # 粘贴曾出现无回显但未报错的情况，默认逐字符发送，不自动重试。
+                # 仅显式请求且不含特殊控制字符时才走剪贴板。
+                if delivery == "paste" and not _command_needs_wm_char(command):
                     method = _send_with_paste(hwnd, command, append_newline)
                 else:
                     _send_with_wm_char(hwnd, command, append_newline)

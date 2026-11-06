@@ -47,19 +47,20 @@ def putty_send_command(
     title_substring: str | None = None,
     process_id: int | None = None,
     append_newline: bool = True,
+    delivery: Literal["wm_char", "paste"] = "wm_char",
 ) -> dict:
-    """向已打开的 PuTTY 窗口发送命令，可选择是否追加回车。
-    普通文本通过 PuTTY 剪贴板粘贴发送，以提高长命令行的可靠性；
-    Ctrl+C 等控制字符仍通过 WM_CHAR 逐字符发送。
-    不恢复窗口、不置顶，也不切换焦点。
-    存在多个窗口时，通过 host、title_substring 或 process_id 选择目标窗口。
-    仅支持 Windows，依赖 pywin32。"""
+    """向指定 PuTTY 窗口输入文本，可选择是否追加回车。
+    默认使用 wm_char；delivery='paste' 使用剪贴板粘贴。
+    粘贴无效时不要反复重试，核对当前输入后改用 wm_char。
+    成功响应不代表远程执行成功，请读取窗口确认。
+    """
     return window_send.send_putty_command(
         command=command,
         host=host,
         title_substring=title_substring,
         process_id=process_id,
         append_newline=append_newline,
+        delivery=delivery,
     )
 
 
