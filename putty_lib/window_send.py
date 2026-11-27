@@ -12,6 +12,9 @@ import sys
 import time
 from typing import Any, Literal
 
+from putty_lib.clipboard_access import clipboard_lock
+from putty_lib.window_history import window_history
+
 Delivery = Literal["wm_char", "paste"]
 
 if sys.platform != "win32":
@@ -125,24 +128,25 @@ else:
 
             返回发送方式标识，供工具响应使用。
             """
-            old = _clipboard_get_text()
-            try:
-                _clipboard_set_text(command)
-                # 与全部复制、清空滚动历史相同，通过系统菜单命令 ID 触发操作。
-                win32gui.PostMessage(hwnd, WM_SYSCOMMAND, IDM_PASTE, 0)
-                # 等待 PuTTY 读取剪贴板并将粘贴内容送入终端。
-                # 根据文本长度略微延长等待，避免大段粘贴时发生时序竞争。
-                time.sleep(_PASTE_DELAY_S + min(len(command), 4000) * 0.00005)
-                if append_newline:
-                    win32gui.SendMessage(hwnd, WM_CHAR, 13, 0)
-                    time.sleep(_CHAR_DELAY_S)
-            finally:
-                if old is not None:
-                    try:
-                        _clipboard_set_text(old)
-                    except Exception:
-                        pass
-            return "paste"
+            with clipboard_lock:
+                old = _clipboard_get_text()
+                try:
+                    _clipboard_set_text(command)
+                    # 与全部复制、清空滚动历史相同，通过系统菜单命令 ID 触发操作。
+                    win32gui.PostMessage(hwnd, WM_SYSCOMMAND, IDM_PASTE, 0)
+                    # 等待 PuTTY 读取剪贴板并将粘贴内容送入终端。
+                    # 根据文本长度略微延长等待，避免大段粘贴时发生时序竞争。
+                    time.sleep(_PASTE_DELAY_S + min(len(command), 4000) * 0.00005)
+                    if append_newline:
+                        win32gui.SendMessage(hwnd, WM_CHAR, 13, 0)
+                        time.sleep(_CHAR_DELAY_S)
+                finally:
+                    if old is not None:
+                        try:
+                            _clipboard_set_text(old)
+                        except Exception:
+                            pass
+                return "paste"
 
         def send_putty_command(
             command: str,
@@ -216,8 +220,10 @@ else:
 
             try:
                 # 直接调用 PuTTY 清空滚动历史的命令 ID，不依赖界面语言。
-                win32gui.PostMessage(hwnd, WM_SYSCOMMAND, IDM_CLRSB, 0)
-                time.sleep(0.1)
+                with clipboard_lock:
+                    win32gui.PostMessage(hwnd, WM_SYSCOMMAND, IDM_CLRSB, 0)
+                    window_history.invalidate(hwnd)
+                    time.sleep(0.1)
             except Exception as e:
                 return {
                     "success": False,

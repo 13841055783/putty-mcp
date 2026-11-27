@@ -29,14 +29,21 @@ def putty_read_window(
     host: str | None = None,
     title_substring: str | None = None,
     process_id: int | None = None,
+    cursor: str | None = None,
+    tail_lines: int | None = None,
+    max_chars: int | None = None,
 ) -> dict:
-    """通过“全部复制到剪贴板”读取已打开 PuTTY 窗口的屏幕及滚动历史文本。
-    存在多个窗口时，通过 host、title_substring 或 process_id 选择目标窗口。
-    仅支持 Windows，依赖 pywin32。读取后恢复之前保存的剪贴板文本。"""
+    """读取指定 PuTTY 窗口文本，默认返回屏幕及全部滚动历史。
+    传入上次返回的 cursor 可读取新增内容；tail_lines、max_chars 可限制返回量。
+    history_reset=true 表示游标失效或历史无法衔接，此次返回当前快照而非纯新增内容。
+    仅支持 Windows，依赖 pywin32；读取后尝试恢复原剪贴板文本。"""
     return window_reader.read_putty_window(
         host=host,
         title_substring=title_substring,
         process_id=process_id,
+        cursor=cursor,
+        tail_lines=tail_lines,
+        max_chars=max_chars,
     )
 
 
