@@ -126,12 +126,10 @@ AI 助手的窗口选择规则、诊断标记和上下文降噪建议见 [AGENTS
 在 PowerShell 中执行：
 
 ```powershell
-git clone https://github.com/pekishev/putty-mcp.git
-cd putty-mcp
-python -m pip install -r requirements.txt
+python -m pip install putty-mcp
 ```
 
-也可以根据 `pyproject.toml` 安装：
+无需下载源码。需要从源码安装时，在项目目录执行：
 
 ```powershell
 python -m pip install .
@@ -148,13 +146,13 @@ python -m pip install .
   "mcpServers": {
     "putty": {
       "command": "C:/path/to/python.exe",
-      "args": ["C:/path/to/putty-mcp/putty_mcp.py"]
+      "args": ["-m", "putty_mcp"]
     }
   }
 }
 ```
 
-请将 `command` 替换为已安装依赖的 Python 解释器绝对路径，将 `args` 中的脚本路径替换为本机实际路径。
+请将 `command` 替换为已安装 `putty-mcp` 的 Python 解释器绝对路径。
 
 服务使用 `stdio` 传输，由 MCP 客户端启动并通过标准输入输出通信。
 

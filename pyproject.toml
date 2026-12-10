@@ -2,12 +2,26 @@
 name = "putty-mcp"
 version = "1.0.0"
 description = "MCP server for listing, reading, and sending commands to PuTTY windows"
+readme = "README.md"
 requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+classifiers = [
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+]
 dependencies = [
-    "mcp[cli]>=1.0.0",
+    "mcp[cli]>=1.0.0,<2",
     "pywin32>=306;sys_platform=='win32'",
 ]
 
+[project.urls]
+Source = "https://github.com/13841055783/putty-mcp"
+
 [build-system]
-requires = ["setuptools>=68.0"]
-build-backend = "setuptools.backends._legacy:_Backend"
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["putty_mcp"]
+packages = ["putty_lib"]
