@@ -117,29 +117,30 @@ AI 助手的窗口选择规则、诊断标记和上下文降噪建议见 [AGENTS
 
 - Python 3.10 及以上版本。
 - Windows 操作系统。
-- 安装 `pywin32` 和 `mcp[cli]`，详见[安装](#安装)。
+- 安装 `pywin32` 和 `mcp[cli]`，详见[安装与连接](#安装与连接)。
 - 已打开一个或多个 PuTTY 图形窗口，进程名为 `putty.exe`。
 - 执行远程命令前，需要在 PuTTY 中完成连接和登录。
 
-## 安装
+## 安装与连接
 
-在 PowerShell 中执行：
+两种方式提供相同的 MCP 工具，按使用场景选择其中一种即可：
+
+| 方式 | 适用场景 | 启动入口 |
+|------|----------|----------|
+| PyPI 安装 | 直接使用已发布版本，无需下载源码 | Python 模块 `putty_mcp` |
+| 源码运行 | 开发调试、修改工具或使用本地源码版本 | 源码目录中的 `putty_mcp.py` |
+
+以下配置适用于 Cursor 等使用 `mcpServers` 格式的客户端。两种方式都使用 `stdio` 传输，由 MCP 客户端启动服务并通过标准输入输出通信。
+
+### 方式一：通过 PyPI 安装并连接
+
+在 PowerShell 中安装：
 
 ```powershell
 python -m pip install putty-mcp
 ```
 
-无需下载源码。需要从源码安装时，在项目目录执行：
-
-```powershell
-python -m pip install .
-```
-
-安装依赖、启动 MCP 服务和 IDE 项目配置应使用同一个 Python 解释器，避免出现服务正常运行、编辑器却提示找不到依赖的情况。
-
-## MCP 客户端配置
-
-以下是 Cursor 等使用 `mcpServers` 配置格式的客户端示例：
+在 MCP 客户端中配置模块启动：
 
 ```json
 {
@@ -152,9 +153,46 @@ python -m pip install .
 }
 ```
 
-请将 `command` 替换为已安装 `putty-mcp` 的 Python 解释器绝对路径。
+将 `command` 替换为已安装 `putty-mcp` 的 Python 解释器绝对路径；无需配置源码路径。
 
-服务使用 `stdio` 传输，由 MCP 客户端启动并通过标准输入输出通信。
+升级到新的已发布版本：
+
+```powershell
+python -m pip install --upgrade putty-mcp
+```
+
+升级后重启 MCP 服务。修改本地源码不会自动更新通过 PyPI 安装的版本。
+
+### 方式二：下载源码并直接连接
+
+在 PowerShell 中下载源码并安装依赖：
+
+```powershell
+git clone https://github.com/13841055783/putty-mcp.git
+Set-Location putty-mcp
+python -m pip install -r requirements.txt
+```
+
+也可以下载源码压缩包并解压，然后在包含 `requirements.txt` 的项目根目录安装依赖。
+
+在 MCP 客户端中配置源码文件的绝对路径：
+
+```json
+{
+  "mcpServers": {
+    "putty": {
+      "command": "C:/path/to/python.exe",
+      "args": ["C:/path/to/putty-mcp/putty_mcp.py"]
+    }
+  }
+}
+```
+
+将 `command` 替换为已安装上述依赖的 Python 解释器绝对路径，将 `args` 中的脚本路径替换为本机源码目录下 `putty_mcp.py` 的绝对路径。保留源码目录及其中的 `putty_lib`，服务运行时会直接加载这些文件。
+
+修改源码后重启 MCP 服务即可加载新代码；如果依赖有变化，需要重新安装依赖。
+
+两种方式都应保证安装依赖和启动服务使用同一个 Python 解释器；配置完成后，在 MCP 客户端中启用或重启该服务，再调用 `putty_list_windows` 检查连接。操作终端前仍需自行打开 PuTTY 并完成连接和登录。
 
 ## 实现原理
 
