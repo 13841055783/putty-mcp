@@ -115,29 +115,49 @@ AI 助手的窗口选择规则、诊断标记和上下文降噪建议见 [AGENTS
 
 ## 环境要求
 
-- Python 3.10 及以上版本。
 - Windows 操作系统。
-- 安装 `pywin32` 和 `mcp[cli]`，详见[安装与连接](#安装与连接)。
-- 已打开一个或多个 PuTTY 图形窗口，进程名为 `putty.exe`。
+- Python 3.10 及以上版本。使用 `uvx` 时可由 uv 自动管理 Python 和依赖。
+- 操作终端时需打开一个或多个 PuTTY 图形窗口，进程名为 `putty.exe`。
 - 执行远程命令前，需要在 PuTTY 中完成连接和登录。
 
 ## 安装与连接
 
-两种方式提供相同的 MCP 工具，按使用场景选择其中一种即可：
+三种方式提供相同的 MCP 工具，选择一种即可。
 
 | 方式 | 适用场景 | 启动入口 |
 |------|----------|----------|
-| PyPI 安装 | 直接使用已发布版本，无需下载源码 | Python 模块 `putty_mcp` |
+| uvx（推荐） | 自动安装并运行，无需下载源码 | `uvx putty-mcp` |
+| pip 安装 | 在指定的 Python 环境中使用 PyPI 版本 | `python -m putty_mcp` |
 | 源码运行 | 开发调试、修改工具或使用本地源码版本 | 源码目录中的 `putty_mcp.py` |
 
-以下配置适用于 Cursor 等使用 `mcpServers` 格式的客户端。两种方式都使用 `stdio` 传输，由 MCP 客户端启动服务并通过标准输入输出通信。
+以下配置适用于 Cursor 等使用 `mcpServers` 格式的客户端。MCP 客户端会启动服务并通过标准输入输出（`stdio`）通信，无需手动常驻运行。
 
-### 方式一：通过 PyPI 安装并连接
+### 方式一：使用 uvx 直接启动（推荐）
+
+从 1.0.1 起支持此方式。先[安装 uv](https://docs.astral.sh/uv/getting-started/installation/)，在 PowerShell 中执行 `uvx --version` 确认可用，然后在 MCP 客户端中配置：
+
+```json
+{
+  "mcpServers": {
+    "putty": {
+      "command": "uvx",
+      "args": ["putty-mcp"]
+    }
+  }
+}
+```
+
+首次启动时，`uvx` 会从 PyPI 下载并安装服务和依赖，无需另行执行 `pip install`。如需固定版本，可将 `args` 改为 `["putty-mcp@1.0.1"]`。
+
+如果客户端找不到 `uvx`，请重启客户端，或将 `command` 改为 PowerShell 执行 `(Get-Command uvx).Source` 得到的完整路径。JSON 路径中的反斜杠可替换为 `/`。
+
+### 方式二：使用 pip 从 PyPI 安装
 
 在 PowerShell 中安装：
 
 ```powershell
 python -m pip install putty-mcp
+python -c "import sys; print(sys.executable)"
 ```
 
 在 MCP 客户端中配置模块启动：
@@ -153,7 +173,7 @@ python -m pip install putty-mcp
 }
 ```
 
-将 `command` 替换为已安装 `putty-mcp` 的 Python 解释器绝对路径；无需配置源码路径。
+将 `command` 替换为上面第二条命令输出的 Python 解释器路径。如果客户端的 `python` 指向同一解释器，也可直接填写 `"command": "python"`。无需配置源码路径。
 
 升级到新的已发布版本：
 
@@ -163,7 +183,7 @@ python -m pip install --upgrade putty-mcp
 
 升级后重启 MCP 服务。修改本地源码不会自动更新通过 PyPI 安装的版本。
 
-### 方式二：下载源码并直接连接
+### 方式三：下载源码并直接连接
 
 在 PowerShell 中下载源码并安装依赖：
 
@@ -192,7 +212,9 @@ python -m pip install -r requirements.txt
 
 修改源码后重启 MCP 服务即可加载新代码；如果依赖有变化，需要重新安装依赖。
 
-两种方式都应保证安装依赖和启动服务使用同一个 Python 解释器；配置完成后，在 MCP 客户端中启用或重启该服务，再调用 `putty_list_windows` 检查连接。操作终端前仍需自行打开 PuTTY 并完成连接和登录。
+### 验证连接
+
+配置完成后，在 MCP 客户端中启用或重启该服务，调用 `putty_list_windows`。返回 `success: true` 表示连接成功。如果没有打开 PuTTY 窗口，返回的 `count` 为 0。
 
 ## 实现原理
 
